@@ -6,6 +6,9 @@ import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
 import Tokenizers
+import os
+
+private let latencyLog = Logger(subsystem: "com.felix.hushtype", category: "latency")
 
 struct LocalTextModelDownloadProgress: Equatable, Sendable {
     let fractionCompleted: Double
@@ -368,9 +371,17 @@ actor LocalTextModelService {
         let id = UUID()
         let control = LocalTextGenerationControl()
         let limits = limits
+        let queuedAt = ProcessInfo.processInfo.systemUptime
+        latencyLog.notice("text queued id=\(id.uuidString, privacy: .public)")
         let task = Task.detached(priority: .userInitiated) {
             try await LocalMLXComputeGate.shared.run {
-                try await Self.generate(
+                let startedAt = ProcessInfo.processInfo.systemUptime
+                latencyLog.notice("text begin id=\(id.uuidString, privacy: .public) gate_ms=\(Int((startedAt - queuedAt) * 1000), privacy: .public)")
+                defer {
+                    let endedAt = ProcessInfo.processInfo.systemUptime
+                    latencyLog.notice("text end id=\(id.uuidString, privacy: .public) generation_ms=\(Int((endedAt - startedAt) * 1000), privacy: .public) total_ms=\(Int((endedAt - queuedAt) * 1000), privacy: .public)")
+                }
+                return try await Self.generate(
                     request: request,
                     limits: limits,
                     using: modelContainer,

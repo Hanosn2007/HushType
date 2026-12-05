@@ -162,10 +162,29 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     /// independently of the parent's active checkmark.
     private var liveCaptionActiveSource: AudioSourceKind?
 
-    init(localEngine: Qwen3TranscriptionEngine) {
+    /// A usable launch indicator while model storage and GPU setup run.
+    /// The full controller adopts this same item; it must not create a second icon.
+    static func makeStartupItem() -> NSStatusItem {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = makeStatusImage(symbolName: "gearshape")
+        if item.button?.image == nil { item.button?.title = "H" }
+        item.button?.toolTip = "HushType"
+        let menu = NSMenu()
+        let loading = NSMenuItem(title: L10n.string("status.loading", fallback: "Loading..."), action: nil, keyEquivalent: "")
+        loading.isEnabled = false
+        menu.addItem(loading)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: L10n.string("menu.quit", fallback: "Quit HushType"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApplication.shared
+        menu.addItem(quit)
+        item.menu = menu
+        return item
+    }
+
+    init(localEngine: Qwen3TranscriptionEngine, startupItem: NSStatusItem? = nil) {
         self.localEngine = localEngine
         launchInterfaceLanguage = L10n.launchPreference
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = startupItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusMenuItem = NSMenuItem(
             title: L10n.string("status.loading", fallback: "Loading..."),
             action: nil,

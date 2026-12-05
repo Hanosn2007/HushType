@@ -24,6 +24,56 @@ private struct PreviewContent: View {
         SettingsWindowShell(toggleLabel: "展开或收起侧边栏",
                             expandedLabel: "已展开", collapsedLabel: "已收起",
                             stabilizesDetailWidth: selection == "识别历史") {
+            Group {
+                if selection == "识别历史" {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(filteredIndices, id: \.self) { index in
+                                Text("\(100 - index)  " + sampleText(index))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(14)
+                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .padding(18)
+                    }
+                    .modifier(SettingsTopScrollEdge())
+                } else {
+                    previewForm.modifier(SettingsTopScrollEdge())
+                }
+            }
+            .background {
+                if selection == "识别历史" {
+                    Color.clear.searchable(text: $search, placement: .toolbar, prompt: "搜索识别文字")
+                }
+            }
+        } sidebar: {
+            List(selection: $selection) {
+                Section {
+                    ForEach(Array(sections.enumerated()), id: \.offset) { index, title in
+                        Label(title, systemImage: symbols[index]).tag(title)
+                    }
+                    ForEach(1...30, id: \.self) { index in
+                        Label("滚动测试选项 \(index)", systemImage: "folder")
+                            .tag("滚动测试选项 \(index)")
+                    }
+                }
+            }.listStyle(.sidebar).scrollContentBackground(.hidden)
+        } header: {
+            HStack(spacing: 16) {
+                SettingsNavigationButtons(
+                    backDisabled: selection == sections.first,
+                    forwardDisabled: selection == sections.last,
+                    backLabel: "上一页", forwardLabel: "下一页",
+                    back: { navigate(-1) }, forward: { navigate(1) }
+                )
+                Text(selection).font(.headline)
+                Spacer(minLength: 12)
+            }
+        }
+    }
+
+    private var previewForm: some View {
             Form {
                 Section {
                     Text("快速查看 HushType 和本地语音模型的状态。").foregroundStyle(.secondary)
@@ -51,37 +101,17 @@ private struct PreviewContent: View {
                             Button("从内存卸载") {}.disabled(true)
                         }.padding(.vertical, 8)
                     }
+                    ForEach(0..<12) { index in
+                        Section("滚动测试 \(index + 1)") {
+                            Text("向上滚动，检查文字经过顶部时的渐模糊；展开收起侧栏，检查圆角、布局和文字稳定性。")
+                        }
+                    }
                     Section {
                         Label("如何听写", systemImage: "keyboard").bold()
                         Text("按 F5 开始录音，再按一次 F5 进行转写并将文本插入光标位置。")
                     }
                 }
             }.formStyle(.grouped).scrollContentBackground(.hidden)
-                .background {
-                    if selection == "识别历史" {
-                        Color.clear.searchable(text: $search, placement: .toolbar, prompt: "搜索识别文字")
-                    }
-                }
-        } sidebar: {
-            List(selection: $selection) {
-                Section {
-                    ForEach(Array(sections.enumerated()), id: \.offset) { index, title in
-                        Label(title, systemImage: symbols[index]).tag(title)
-                    }
-                }
-            }.listStyle(.sidebar).scrollContentBackground(.hidden)
-        } header: {
-            HStack(spacing: 16) {
-                SettingsNavigationButtons(
-                    backDisabled: selection == sections.first,
-                    forwardDisabled: selection == sections.last,
-                    backLabel: "上一页", forwardLabel: "下一页",
-                    back: { navigate(-1) }, forward: { navigate(1) }
-                )
-                Text(selection).font(.headline)
-                Spacer(minLength: 12)
-            }
-        }
     }
 
     private var filteredIndices: [Int] {

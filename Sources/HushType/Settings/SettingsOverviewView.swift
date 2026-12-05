@@ -47,7 +47,7 @@ struct SettingsOverviewView: View {
                 }
                 if model.loadedModelID != nil {
                     resourceRow(model.overviewModelName, symbol: "waveform", detail: usageTitle(
-                        model.dictationTaskState != .stopped || model.captionTaskState != .stopped))
+                        model.isSpeechModelInUse))
                 }
                 if textStatus?.isLoaded == true {
                     resourceRow("Qwen3 4B", symbol: "text.bubble", detail: usageTitle(textStatus?.activity == .generating))

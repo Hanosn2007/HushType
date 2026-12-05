@@ -15,7 +15,8 @@ final class RecognitionHistoryStoreTests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let temporaryDirectory {
-            try? fileManager.removeItem(at: temporaryDirectory)
+            var trashedURL: NSURL?
+            try? fileManager.trashItem(at: temporaryDirectory, resultingItemURL: &trashedURL)
         }
         temporaryDirectory = nil
     }
@@ -72,6 +73,23 @@ final class RecognitionHistoryStoreTests: XCTestCase {
         try store.append("new")
 
         XCTAssertEqual(store.entries.map(\.text), ["new", "old"])
+    }
+
+    func testRetentionKeepsExactCutoffAndExpiresOnlyOlderEntries() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 100 * 86_400)
+        let cutoff = now.addingTimeInterval(-7 * 86_400)
+        let entries = [
+            RecognitionHistoryEntry(id: UUID(), createdAt: cutoff.addingTimeInterval(-1), text: "expired"),
+            RecognitionHistoryEntry(id: UUID(), createdAt: cutoff, text: "boundary"),
+            RecognitionHistoryEntry(id: UUID(), createdAt: cutoff.addingTimeInterval(1), text: "recent"),
+        ]
+        try write(entries, to: historyURL)
+        let store = RecognitionHistoryStore(fileURL: historyURL,
+                                            retentionPolicy: .init(maximumEntries: 500, retentionDays: 7),
+                                            now: { now })
+        XCTAssertEqual(store.entries.map(\.text), ["recent", "boundary"])
+        let persisted = try JSONDecoder().decode([RecognitionHistoryEntry].self, from: Data(contentsOf: historyURL))
+        XCTAssertEqual(persisted, store.entries)
     }
 
     func testUpdateRetentionPolicyPrunesAndPersistsImmediately() throws {

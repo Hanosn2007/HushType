@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let latencyLog = Logger(subsystem: "com.felix.hushtype", category: "latency")
 
 enum QwenASRInferenceClient: Equatable, Sendable {
     case dictation
@@ -35,6 +38,10 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
         let runningRequestIsCancelled: Bool
         let pendingDictationRequests: Int
         let pendingLiveCaptionRequests: Int
+
+        var isInUse: Bool {
+            runningClient != nil || pendingDictationRequests > 0 || pendingLiveCaptionRequests > 0
+        }
     }
 
     private final class Request: @unchecked Sendable {
@@ -45,6 +52,7 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
         let language: String?
         let maxTokens: Int
         let continuation: CheckedContinuation<String, Error>
+        let enqueuedAt = ProcessInfo.processInfo.systemUptime
         var isCancelled = false
         var executionTask: Task<Void, Never>?
 
@@ -144,6 +152,7 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
         stateLock.unlock()
 
         for request in cancelled {
+            latencyLog.notice("asr discarded_on_shutdown id=\(request.id.uuidString, privacy: .public)")
             request.continuation.resume(throwing: CancellationError())
         }
         waiters.forEach { $0.resume() }
@@ -206,6 +215,7 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
                 continuation: continuation
             )
             nextSequence &+= 1
+            latencyLog.notice("asr queued id=\(request.id.uuidString, privacy: .public) client=\(String(describing: client), privacy: .public) audio_ms=\(audio.count / 16, privacy: .public)")
             switch client {
             case .dictation:
                 dictationQueue.append(request)
@@ -240,7 +250,10 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
         }
         stateLock.unlock()
 
-        cancelledRequest?.continuation.resume(throwing: CancellationError())
+        if let cancelledRequest {
+            latencyLog.notice("asr canceled_before_start id=\(cancelledRequest.id.uuidString, privacy: .public)")
+            cancelledRequest.continuation.resume(throwing: CancellationError())
+        }
     }
 
     /// Must be called with `stateLock` held.
@@ -255,24 +268,32 @@ final class QwenASRInferenceCoordinator: @unchecked Sendable {
         lastServedClient = request.client
         let computeGate = self.computeGate
         let inferenceQueue = self.inferenceQueue
+        let scheduledAt = ProcessInfo.processInfo.systemUptime
         // Keep the coordinator alive through completion. The task is the last
         // owner after the engine detaches a coordinator in the non-blocking
         // unload path, and it still must resume the caller's continuation.
         request.executionTask = Task.detached(priority: .userInitiated) { [self] in
             do {
                 let result = try await computeGate {
-                    await withCheckedContinuation { continuation in
+                    let admittedAt = ProcessInfo.processInfo.systemUptime
+                    return await withCheckedContinuation { continuation in
                         inferenceQueue.async {
-                            continuation.resume(returning: transcriber(
+                            let startedAt = ProcessInfo.processInfo.systemUptime
+                            latencyLog.notice("asr begin id=\(request.id.uuidString, privacy: .public) queue_ms=\(Int((scheduledAt - request.enqueuedAt) * 1000), privacy: .public) gate_ms=\(Int((admittedAt - scheduledAt) * 1000), privacy: .public) dispatch_ms=\(Int((startedAt - admittedAt) * 1000), privacy: .public)")
+                            let result = transcriber(
                                 request.audio,
                                 request.language,
                                 request.maxTokens
-                            ))
+                            )
+                            let endedAt = ProcessInfo.processInfo.systemUptime
+                            latencyLog.notice("asr end id=\(request.id.uuidString, privacy: .public) inference_ms=\(Int((endedAt - startedAt) * 1000), privacy: .public) total_ms=\(Int((endedAt - request.enqueuedAt) * 1000), privacy: .public)")
+                            continuation.resume(returning: result)
                         }
                     }
                 }
                 finish(request, result: .success(result))
             } catch {
+                latencyLog.notice("asr canceled_or_failed id=\(request.id.uuidString, privacy: .public) total_ms=\(Int((ProcessInfo.processInfo.systemUptime - request.enqueuedAt) * 1000), privacy: .public)")
                 finish(request, result: .failure(error))
             }
         }

@@ -65,6 +65,7 @@ enum HushTypeModelControl {
 /// window only owns presentation state and calls these narrow, UI-safe hooks.
 struct HushTypeSettingsActions {
     var loadedModelID: () -> String? = { nil }
+    var speechModelInUse: () -> Bool = { false }
     var loadingModelID: () -> String? = { nil }
     var reloadModel: () -> Void = {}
     var unloadModel: () -> Void = {}
@@ -87,6 +88,7 @@ struct HushTypeSettingsActions {
 
     init(
         loadedModelID: @escaping () -> String? = { nil },
+        speechModelInUse: @escaping () -> Bool = { false },
         loadingModelID: @escaping () -> String? = { nil },
         reloadModel: @escaping () -> Void = {},
         unloadModel: @escaping () -> Void = {},
@@ -108,6 +110,7 @@ struct HushTypeSettingsActions {
         quit: @escaping () -> Void = {}
     ) {
         self.loadedModelID = loadedModelID
+        self.speechModelInUse = speechModelInUse
         self.loadingModelID = loadingModelID
         self.reloadModel = reloadModel
         self.unloadModel = unloadModel
@@ -213,6 +216,7 @@ final class HushTypeSettingsModel: ObservableObject {
     @Published var activeCaptionProfile: ProcessingProfile?
     private var isDictationPreparing = false
     @Published private(set) var loadedModelID: String?
+    @Published private(set) var isSpeechModelInUse = false
     @Published var modelID = AppConfig.shared.modelId {
         didSet { AppConfig.shared.modelId = modelID }
     }
@@ -377,7 +381,7 @@ final class HushTypeSettingsModel: ObservableObject {
         default:
             dictationTaskState = .stopped
         }
-        loadedModelID = actions.loadedModelID()
+        refreshSpeechModelResources()
         modelLibrary.updateEngineState(
             state,
             loadingModelID: actions.loadingModelID(),
@@ -478,7 +482,7 @@ final class HushTypeSettingsModel: ObservableObject {
             microphoneStatus: AVCaptureDevice.authorizationStatus(for: .audio)
         )
         currentDictationEngine = AppConfig.shared.dictationEngine
-        loadedModelID = actions.loadedModelID()
+        refreshSpeechModelResources()
         modelID = AppConfig.shared.modelId
         floatingOverlayEnabled = AppConfig.shared.floatingOverlayEnabled
         audioInputSelection = AppConfig.shared.audioInputSelection
@@ -531,9 +535,15 @@ final class HushTypeSettingsModel: ObservableObject {
     }
 
     func refreshOverviewResources() {
+        refreshSpeechModelResources()
+        refreshAudioInputDevices()
+    }
+
+    private func refreshSpeechModelResources() {
         let currentModelID = actions.loadedModelID()
         if loadedModelID != currentModelID { loadedModelID = currentModelID }
-        refreshAudioInputDevices()
+        let inUse = currentModelID != nil && actions.speechModelInUse()
+        if isSpeechModelInUse != inUse { isSpeechModelInUse = inUse }
     }
 
     func refreshAudioInputDevices() {

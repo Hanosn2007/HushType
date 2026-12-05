@@ -3,6 +3,7 @@ import Qwen3ASR
 import os
 
 private let log = Logger(subsystem: "com.felix.hushtype", category: "transcription")
+private let latencyLog = Logger(subsystem: "com.felix.hushtype", category: "latency")
 
 // MARK: - Protocol
 
@@ -323,6 +324,11 @@ final class Qwen3TranscriptionEngine: TranscriptionEngine {
         return model != nil
     }
 
+    /// Includes requests waiting for compute and canceled inference still draining.
+    var isInUse: Bool {
+        currentInferenceCoordinator()?.snapshot().isInUse ?? false
+    }
+
     /// Transitional inspection handle retained for existing tests. Production
     /// inference must use `transcribeRaw` so the non-thread-safe model never
     /// bypasses the shared coordinator.
@@ -375,6 +381,12 @@ final class Qwen3TranscriptionEngine: TranscriptionEngine {
             detailProgressHandler: detailProgressHandler
         ) else { return }
 
+        let loadStartedAt = ProcessInfo.processInfo.systemUptime
+        let loadTraceID = UUID().uuidString
+        latencyLog.notice("asr load_wait_begin id=\(loadTraceID, privacy: .public)")
+        defer {
+            latencyLog.notice("asr load_wait_end id=\(loadTraceID, privacy: .public) elapsed_ms=\(Int((ProcessInfo.processInfo.systemUptime - loadStartedAt) * 1000), privacy: .public)")
+        }
         if let replayProgress = prepared.replayProgress, let progressHandler {
             progressHandler(replayProgress.0, replayProgress.1)
         }

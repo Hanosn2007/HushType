@@ -221,6 +221,9 @@ private struct SettingsHistoryView: View {
     @State private var displayedGroups: [RecognitionHistoryDayGroup] = []
     @State private var entryNumbers: [UUID: Int] = [:]
     @State private var expandedEntryIDs: Set<UUID> = []
+    // The visible controls and AppKit's separate measurement host must share
+    // this value, or the table keeps the collapsed height after expansion.
+    @State private var isHistoryStorageExpanded = false
 
     init(model: HushTypeSettingsModel, searchText: Binding<String>) {
         self.model = model
@@ -366,7 +369,8 @@ private struct SettingsHistoryView: View {
 
                 SettingsFeatureGroup(
                     title: L10n.string("settings.history.storage", fallback: "Storage"),
-                    systemImage: "archivebox"
+                    systemImage: "archivebox",
+                    isExpanded: $isHistoryStorageExpanded
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
                         Picker(L10n.string("settings.history.maximum_entries", fallback: "Maximum entries"), selection: $model.historyMaximumEntries) {

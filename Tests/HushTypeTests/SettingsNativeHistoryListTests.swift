@@ -5,6 +5,47 @@ import XCTest
 
 final class SettingsNativeHistoryListTests: XCTestCase {
     @MainActor
+    func testStorageDisclosureHeightTracksExpansionAndCollapse() async throws {
+        func header(_ expanded: Bool) -> AnyView {
+            AnyView(SettingsFeatureGroup(title: "Storage", systemImage: "archivebox",
+                                         isExpanded: .constant(expanded)) {
+                VStack {
+                    Text("Maximum entries")
+                    Text("Keep history")
+                    Text("Clear history")
+                }.frame(height: 180)
+            }.padding())
+        }
+        let coordinator = SettingsNativeHistoryList.Coordinator(
+            header: header(false), rows: [], onDelete: { _ in }
+        )
+        let scroll = SettingsNativeHistoryScrollView(frame: NSRect(x: 0, y: 0, width: 620, height: 480))
+        let table = NSTableView()
+        table.headerView = nil
+        table.usesAutomaticRowHeights = false
+        table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("history")))
+        table.delegate = coordinator
+        table.dataSource = coordinator
+        scroll.documentView = table
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = scroll
+        window.orderFront(nil)
+        defer { window.close() }
+        coordinator.install(table: table, scroll: scroll)
+        try await Task.sleep(for: .milliseconds(180))
+        let collapsedHeight = table.rect(ofRow: 0).height
+
+        coordinator.update(header: header(true), rows: [], onDelete: { _ in }, onToggleExpansion: { _ in })
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertGreaterThan(table.rect(ofRow: 0).height, collapsedHeight + 170)
+
+        coordinator.update(header: header(false), rows: [], onDelete: { _ in }, onToggleExpansion: { _ in })
+        try await Task.sleep(for: .milliseconds(180))
+        XCTAssertEqual(table.rect(ofRow: 0).height, collapsedHeight, accuracy: 1)
+    }
+
+    @MainActor
     func testHeightReservesCompleteTextIncludingBlankLines() {
         let text = "第一行。\n\n第三行包含一段需要在窄列中自动换行的识别结果。\n最后一行。"
         let availableWidth: CGFloat = 320

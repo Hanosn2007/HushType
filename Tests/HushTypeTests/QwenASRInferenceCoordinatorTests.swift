@@ -72,10 +72,12 @@ final class QwenASRInferenceCoordinatorTests: XCTestCase {
         XCTAssertTrue(holder.waitUntilFirstCallStarts())
         let blocked = request(second, marker: 2, client: .dictation)
         try await waitUntil { second.snapshot().runningClient == .dictation }
+        XCTAssertTrue(second.snapshot().isInUse, "Waiting for shared compute still owns a speech request")
         XCTAssertFalse(waiting.waitUntilFirstCallStarts(timeout: 0.05))
 
         blocked.cancel()
         assertCancellation(await blocked.result)
+        XCTAssertFalse(second.snapshot().isInUse)
         XCTAssertEqual(waiting.completedCallCount, 0)
 
         holder.releaseFirstCall()
@@ -140,9 +142,11 @@ final class QwenASRInferenceCoordinatorTests: XCTestCase {
         running.cancel()
         try await waitUntil { coordinator.snapshot().runningRequestIsCancelled }
         XCTAssertTrue(coordinator.snapshot().hasTranscriber)
+        XCTAssertTrue(coordinator.snapshot().isInUse, "Canceled synchronous inference is still draining")
 
         fake.releaseFirstCall()
         assertCancellation(await running.result)
+        XCTAssertFalse(coordinator.snapshot().isInUse)
         XCTAssertEqual(fake.completedMarkers, [1])
     }
 

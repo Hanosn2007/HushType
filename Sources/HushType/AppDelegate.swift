@@ -6,6 +6,7 @@ import Sparkle
 import UserNotifications
 
 private let log = Logger(subsystem: "com.felix.hushtype", category: "app")
+private let latencyLog = Logger(subsystem: "com.felix.hushtype", category: "latency")
 
 /// T2 bridge only. T3 replaces these placeholders with the real provider
 /// engines; reporting `isLoaded == true` keeps cloud hotkey presses on the
@@ -105,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    enum AppState {
+    enum AppState: Equatable {
         case loading
         case idle
         case connecting
@@ -115,6 +116,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case translating
         case polishing
         case unloaded
+
+        // Selection tools use the text model, not the speech model. Keep
+        // foreground operation exclusion without requiring speech residency.
+        var canStartTextTool: Bool {
+            self == .idle || self == .unloaded
+        }
+
+        static func restingState(requiresLocalSpeech: Bool, speechLoaded: Bool) -> Self {
+            requiresLocalSpeech && !speechLoaded ? .unloaded : .idle
+        }
     }
 
     private var state: AppState = .loading {
@@ -126,6 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updaterController: SPUStandardUpdaterController!
     private let updateChannelDelegate = UpdateChannelDelegate()
     private var statusBar: StatusBarController!
+    private var startupStatusItem: NSStatusItem?
+    private var startupTask: Task<Void, Never>?
+    private var reopenAfterStartup = false
     private var hotkeyManager: HotkeyManager!
     private var audioCapture: AudioCaptureService!
     private var localEngine: Qwen3TranscriptionEngine!
@@ -178,6 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var polishCardWindow = PolishCardWindow()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launchedAt = ProcessInfo.processInfo.systemUptime
+        startupStatusItem = StatusBarController.makeStartupItem()
+        latencyLog.notice("startup indicator_created elapsed_ms=\(Int((ProcessInfo.processInfo.systemUptime - launchedAt) * 1000), privacy: .public)")
         print("[HushType] Starting...")
         lastExternalApplication = NSWorkspace.shared.frontmostApplication
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -197,27 +214,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             silentRelaunch: AppConfig.shared.silentUpdateRelaunch
         )
 
+        // Capture the launch AppleEvent synchronously above, then yield so
+        // AppKit can display/respond to the indicator during runtime setup.
+        startupTask = Task { @MainActor [weak self] in
+            do {
+                try await StartupPreparation.run {
+                    let preparationStartedAt = ProcessInfo.processInfo.systemUptime
+                    AppStoragePaths.prepareModelStorage()
+                    let storageReadyAt = ProcessInfo.processInfo.systemUptime
+                    // Preserve the existing process-wide 1 GB idle cache cap,
+                    // before constructing any service that can run inference.
+                    MLX.Memory.cacheLimit = 1024 * 1024 * 1024
+                    latencyLog.notice("startup runtime_ready storage_ms=\(Int((storageReadyAt - preparationStartedAt) * 1000), privacy: .public) gpu_ms=\(Int((ProcessInfo.processInfo.systemUptime - storageReadyAt) * 1000), privacy: .public)")
+                }
+            } catch { return }
+            guard let self else { return }
+            self.finishLaunching(shouldOpenSettingsAfterUpdate: shouldOpenSettingsAfterUpdate)
+            latencyLog.notice("startup services_wired elapsed_ms=\(Int((ProcessInfo.processInfo.systemUptime - launchedAt) * 1000), privacy: .public)")
+            self.startupTask = nil
+        }
+    }
+
+    private func finishLaunching(shouldOpenSettingsAfterUpdate: Bool) {
+
         updaterController = SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: updateChannelDelegate,
             userDriverDelegate: nil
         )
-
-        // Resolve app-owned model storage before Qwen or the model library
-        // asks the dependency downloader for a cache directory.
-        AppStoragePaths.prepareModelStorage()
-
-        // Cap MLX's GPU buffer recycle pool process-wide. The dictation path
-        // never bounds this pool (clearCache() runs only on manual Unload and
-        // LiveCaption stop), and LiveCaptionManager.start() was the only place
-        // that set cacheLimit — so a dictation-only session ran on MLX's
-        // unbounded default and phys_footprint climbed to 5+ GB over a session.
-        // Setting it here at launch bounds the pool for every path. Value
-        // mirrors LiveCaptionTuning.mlxCacheLimitMB (1024). This caps only the
-        // *idle* reuse pool, never live inference memory, so it can never
-        // truncate or fail a transcription — at worst a heavy request does a
-        // little more OS alloc/free churn.
-        MLX.Memory.cacheLimit = 1024 * 1024 * 1024  // 1 GB
 
         // Local-only MVP: a previous cloud selection must never decide the
         // startup path. Normalize the persisted preference before creating
@@ -229,7 +253,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         localEngine = Qwen3TranscriptionEngine()
-        statusBar = StatusBarController(localEngine: localEngine)
+        statusBar = StatusBarController(localEngine: localEngine, startupItem: startupStatusItem)
+        startupStatusItem = nil
         hotkeyManager = HotkeyManager()
         audioCapture = AudioCaptureService()
         activeEngine = makeDictationEngine(for: .local)
@@ -335,6 +360,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow.configure(actions: HushTypeSettingsActions(
             loadedModelID: { [weak self] in
                 self?.localEngine.loadedModelID
+            },
+            speechModelInUse: { [weak self] in
+                self?.localEngine.isInUse ?? false
             },
             loadingModelID: { [weak self] in
                 self?.localEngine.loadingModelID
@@ -477,7 +505,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        if shouldOpenSettingsAfterUpdate {
+        if shouldOpenSettingsAfterUpdate || reopenAfterStartup {
+            reopenAfterStartup = false
             settingsWindow.present(section: .overview)
         }
 
@@ -557,19 +586,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        startupTask?.cancel()
         captionStartTask?.cancel()
         liveCaptionManager?.stop()
         historyCleanupTimer?.invalidate()
         hotkeyResumeWorkItem?.cancel()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         tapArbiter.reset()
-        hotkeyManager.stop()
+        guard statusBar != nil else { return }
+        hotkeyManager?.stop()
         hideOverlay()
         modelNoticeWindow.hideImmediately()
         log.info("HushType terminated")
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        guard statusBar != nil else { return }
         TextPolisher.refreshAvailabilityCache()
         statusBar?.setTextPolishAvailability(TextPolisher.isAvailableCached)
     }
@@ -678,6 +710,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hasVisibleWindows flag: Bool
     ) -> Bool {
         if !flag {
+            guard statusBar != nil else {
+                reopenAfterStartup = true
+                return true
+            }
             HushTypeSettingsWindowController.shared.reopen()
         }
         return true
@@ -984,8 +1020,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.setState(.transcribing)
         switchOverlayToTranscribing()
 
+        let stoppedAt = ProcessInfo.processInfo.systemUptime
+        let stopTraceID = UUID().uuidString
+        latencyLog.notice("dictation stop_requested id=\(stopTraceID, privacy: .public)")
         audioCapture.stopRecording { [weak self] samples in
+            let drainedAt = ProcessInfo.processInfo.systemUptime
+            latencyLog.notice("dictation audio_drained id=\(stopTraceID, privacy: .public) drain_ms=\(Int((drainedAt - stoppedAt) * 1000), privacy: .public)")
             DispatchQueue.main.async {
+                latencyLog.notice("dictation stop_delivered id=\(stopTraceID, privacy: .public) main_dispatch_ms=\(Int((ProcessInfo.processInfo.systemUptime - drainedAt) * 1000), privacy: .public)")
                 self?.continueFinishedRecording(samples: samples, allowTapAction: allowTapAction,
                                                preferPreviousApplication: preferPreviousApplication)
             }
@@ -1159,7 +1201,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         profileSnapshot: ProcessingProfileSnapshot? = nil
     ) {
         let metering = metering ?? cloudDictationMetering(for: selection)
+        let submittedAt = ProcessInfo.processInfo.systemUptime
+        let taskTraceID = UUID().uuidString
+        latencyLog.notice("dictation submitted id=\(taskTraceID, privacy: .public)")
         Task.detached { [weak self, engine] in
+            defer {
+                latencyLog.notice("dictation completed_or_failed id=\(taskTraceID, privacy: .public) elapsed_ms=\(Int((ProcessInfo.processInfo.systemUptime - submittedAt) * 1000), privacy: .public)")
+            }
             do {
                 let text: String
                 if let profileSnapshot, let local = engine as? Qwen3TranscriptionEngine {
@@ -1167,7 +1215,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if profileSnapshot.profile.llm.polish || profileSnapshot.profile.llm.translate {
                         await MainActor.run { self?.statusBar.setState(.polishing) }
                     }
+                    let processingAt = ProcessInfo.processInfo.systemUptime
+                    latencyLog.notice("dictation postprocess_begin id=\(taskTraceID, privacy: .public)")
                     text = try await profileSnapshot.process(raw)
+                    latencyLog.notice("dictation postprocess_end id=\(taskTraceID, privacy: .public) elapsed_ms=\(Int((ProcessInfo.processInfo.systemUptime - processingAt) * 1000), privacy: .public)")
                 } else {
                     text = try await engine.transcribe(audio: samples, language: language)
                 }
@@ -1280,7 +1331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleTapDetected() {
-        guard state == .idle else {
+        guard state.canStartTextTool else {
             tapArbiter.reset()
             log.info("Ignoring tap — state is \(String(describing: self.state), privacy: .public)")
             return
@@ -1294,8 +1345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if AppConfig.shared.textPolishEnabled && TextPolisher.isAvailableCached {
             tapArbiter.deferSingleTap { [weak self] in
-                guard let self, self.state == .idle else {
-                    log.info("Deferred translation dropped — app is no longer idle")
+                guard let self, self.state.canStartTextTool else {
+                    log.info("Deferred translation dropped — a foreground operation is active")
                     return
                 }
                 guard AppConfig.shared.textTranslationEnabled else { return }
@@ -1370,7 +1421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleTranslation(source: SelectionSource) {
-        guard state == .idle else {
+        guard state.canStartTextTool else {
             log.info("Ignoring translation — state is \(String(describing: self.state), privacy: .public)")
             return
         }
@@ -1390,12 +1441,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state = .translating
         Task { @MainActor [weak self] in
             guard let self else { return }
+            defer { self.finishTextTool() }
             let selection = await self.resolveSelection(source, preservingPasteboard: true)
             self.restorePasteboardIfNeeded(selection.priorPasteboardItems)
             let text = selection.text
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                self.state = .idle
-                self.statusBar.setState(.idle)
                 switch source {
                 case .copySelection:
                     // A bare Right ⌥ tap with nothing selected is a common
@@ -1426,15 +1476,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 self.showTranslationError(error)
             }
-            self.state = .idle
-            self.statusBar.setState(.idle)
         }
     }
 
     // MARK: - Text Polish
 
     private func handlePolish(source: SelectionSource) {
-        guard state == .idle else {
+        guard state.canStartTextTool else {
             log.info("Ignoring polish — state is \(String(describing: self.state), privacy: .public)")
             return
         }
@@ -1467,9 +1515,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func finishPolishing() {
-        state = .idle
-        statusBar.setState(.idle)
+        finishTextTool()
         hideOverlay()
+    }
+
+    private func finishTextTool() {
+        // A caption task may have loaded speech while this tool was running;
+        // use current residency rather than restoring a stale entry snapshot.
+        state = AppState.restingState(
+            requiresLocalSpeech: AppConfig.shared.dictationEngine == .local,
+            speechLoaded: localEngine.isLoaded
+        )
+        statusBar.setState(state == .unloaded ? .unloaded : .idle)
     }
 
     private func showPolishError(_ error: PolishError) {

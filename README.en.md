@@ -4,622 +4,102 @@
 
 <h1 align="center">HushType</h1>
 
-<p align="center">
-  Voice-to-text built for Apple Silicon macOS<br>
-  <strong>Minimum input friction, with privacy always in your hands:</strong><br>
-  first-version F5 local dictation: press F5 once to start, press it again to stop and insert the text; fully offline after the model is cached.<br>
-  Cloud/iOS source remains for upstream compatibility, but the first-version UI exposes only local dictation.
-</p>
+<p align="center">Local dictation, captions, and text tools for Apple Silicon Macs.</p>
+<p align="center"><strong>English</strong> | <a href="README.md">简体中文</a></p>
 
-<p align="center">
-  <strong>English</strong> | <a href="README.md">简体中文</a>
-</p>
+This guide describes [stable release 0.5.19](https://github.com/Hanosn2007/HushType/releases/tag/v0.5.19). Changes in development branches and local candidates are not necessarily released.
 
-<p align="center">
-  Canonical repository: <a href="https://github.com/felixfu824/HushType">github.com/felixfu824/HushType</a>
-</p>
+This fork builds on [Felix Fu's HushType](https://github.com/felixfu824/HushType) and retains its attribution and [MIT license](LICENSE).
 
-> This repository is a fork of upstream HushType. The upstream source is preserved in the link above, and the MIT license remains in the root [LICENSE](LICENSE).
+## Available features
 
-> **HushType** is a free, open-source speech-to-text app for macOS and iOS. In this fork's first macOS local-dictation path, `mlx-community/Qwen3-ASR-1.7B-8bit` (8-bit MLX) is the default: press F5 once to start, press it again to stop and insert the transcription. Simplified Chinese is the default output. `aufklarer/Qwen3-ASR-0.6B-MLX-4bit` remains available as the power-saving option. Once the model is downloaded and cached, the F5 path needs no LM Studio, server, or cloud and runs fully offline. The cloud and iOS sections below are retained as upstream reference; they are not required by the first-version F5 local MVP.
+| Feature | Current behavior |
+| --- | --- |
+| Dictation | Press F5 to start and again to stop; insert the recognized text into the target application. |
+| Local captions | Floating captions from a microphone or a selected application's audio, with optional local text-model translation. |
+| Processing profiles | Configure input, speech recognition, cleanup rules, and AI processing. Dictation and captions select profiles independently; profiles support duplication, import, and export. |
+| Profile editing | A shared side panel with optional autosave. Running tasks keep their starting configuration snapshot; edits apply to subsequent tasks. |
+| Dictionaries | Multiple named word libraries; select none, one, or several per profile. Longer matches take priority and replacements do not chain. |
+| Selected-text tools | Optional local proofreading and translation with result cards and explicit copying; automatic replacement of the original selection is not promised. |
+| History | Local dictation entries and caption sessions, search, type/date filters, expansion, and copying. Saving, count limits, and retention are configurable. |
+| Models | Download, load, and unload speech and text models. Dictation and captions share the same speech-model instance and queue inference. |
+| Shortcuts and permissions | Configurable shortcuts for dictation, captions, selection translation, and proofreading; a dedicated permissions page. |
+| Interface | English, Simplified Chinese, and Traditional Chinese, including system-language selection; reorderable sidebar. |
 
-> 🌐 **HushType** 是一款免費、開源的 macOS 與 iOS 語音轉文字 App；本 fork 第一版 macOS 路徑以 F5 切換本機聽寫，預設 Qwen3-ASR 1.7B 8-bit，簡體中文輸出，0.6B 4-bit 為省電選項。模型快取後可完全離線。<br>→ 完整中文版 README：[README.md](README.md)
+Captions continuously collect audio and recognize segments. This is not a token-by-token streaming draft that revises words as you speak. Global system-audio capture, mixed sources, and residency of multiple ASR models are not current stable features.
 
-<p align="center">
-  <img src="Resources/hushtype-memory-en.svg" alt="Upstream HushType 0.6B 4-bit memory comparison; this fork defaults to 1.7B 8-bit" width="100%">
-</p>
+## Install and get started
 
-<sub>The chart above is an upstream comparison for Qwen3-ASR 0.6B 4-bit and is not the size of this fork's default model. This fork defaults to 1.7B 8-bit and keeps 0.6B 4-bit as the power-saving mode.</sub>
+Requires an **Apple Silicon Mac running macOS 15 or later**. macOS 26 uses its corresponding system interface effects.
 
----
+1. Download `HushType-<version>.zip` from [this repository's Releases](https://github.com/Hanosn2007/HushType/releases/latest), extract it, and place HushType.app in Applications.
+2. Launch the app and follow the permissions page for Accessibility and Microphone access. Capturing a selected application's audio also requires the system's Screen & System Audio Recording permission.
+3. Check the speech-model download in Models and download the optional text model if needed. Downloads require a connection; local inference works offline once the required models are fully cached.
+4. Configure input, language, cleanup, and optional AI processing in Processing Profiles, then select a profile for Dictation or Captions.
+5. Start dictation with F5 or the page button, or start captions from the Captions page. Check the Shortcuts page for your actual bindings; selection translation/proofreading require configured shortcuts and the corresponding feature enabled.
 
-## Why HushType
+The released app includes its OpenCC runtime. Downloaded builds do not require Homebrew, LM Studio, or a separate model server.
 
-**Privacy and control first.** In F5 local mode, voice never leaves your Mac: Qwen3-ASR 1.7B 8-bit runs on-device. After the one-time model download and cache, recording, transcription, and insertion work fully offline. When you opt into cloud dictation, audio goes over HTTPS **directly** to OpenAI or Gemini with **your own key**. No HushType server in between: nothing relayed, nothing intercepted, your audio and key never seen, and each session asks for your consent before the first cloud use. **Whether your audio goes to a provider is always your decision.**
+Releases use a fixed local self-signed identity and are **not notarized by Apple**. Initial launch and permission prompts depend on macOS. Keeping the same signing identity supports permission continuity but does not guarantee that every system version will retain every grant.
 
-**Quality first, with a power-saving option.** The default local model is Qwen3-ASR 1.7B 8-bit. If memory or power matters more, switch to Qwen3-ASR 0.6B 4-bit in Dictation Settings. An already-loaded model can also be unloaded with one menu click and reloaded when you switch back to local.
+## Models and processing
 
-**Local-only MVP.** Cloud dictation source inherited from upstream remains in the repository for possible later work, but this build does not expose or select cloud engines.
+| Purpose | Model |
+| --- | --- |
+| Default speech recognition | `mlx-community/Qwen3-ASR-1.7B-8bit` |
+| Balanced speech model | `aufklarer/Qwen3-ASR-1.7B-MLX-4bit` |
+| Smaller speech model | `aufklarer/Qwen3-ASR-0.6B-MLX-4bit` |
+| Optional proofreading/translation | `mlx-community/Qwen3-4B-Instruct-2507-4bit` |
 
-**Simplified Chinese by default.** Qwen3-ASR's native Chinese output is kept as Simplified Chinese. OpenCC source inherited from upstream remains in the repository but is not bundled or exposed by this MVP. EN/ZH code-switching remains supported, as does optional in-context number conversion (`一零一大樓` → `101 大樓`).
+Model size, audio duration, and concurrent text processing affect latency and memory. Results for one model do not establish whole-system energy savings or guaranteed real-time performance.
 
-**Fix text where it stands.** Select text in any app, double-tap Right ⌥, and an on-device Apple Intelligence model proofreads it and replaces it in place: spelling, grammar, typos, punctuation. It's a mechanical proofreader, not a rewriter: meaning, tone, and your 中英 mix stay exactly as you wrote them (macOS 26+).<br>Note: the Apple Foundation Model is small and capability-limited, so corrections are deliberately conservative; sometimes it changes nothing at all.
+Profiles support Chinese number conversion, Simplified/Traditional conversion, punctuation cleanup, and dictionary replacement. AI proofreading and translation require the text model; speech recognition alone does not. Missing profile models produce a message rather than silently falling back to another model.
 
-**Live captions, two flavors.** Local **Live Caption** runs the same on-device pipeline onto a floating panel: free, offline, works on a plane (decent quality). Opt-in **Live Translated Caption** streams audio to OpenAI's `gpt-realtime-translate` for real-time subtitles in 14 languages (high quality); your key (and your bill!), and it doesn't auto-start.
+## Input, output, and history
 
----
+- Choose a microphone/input device or a specific application's audio. The application selection can be None; no source means no captured audio.
+- Dictation uses Unicode keyboard input or a temporary clipboard path. Focus and input behavior vary by target application; if insertion fails, use history to copy the result manually.
+- Selected-text tools read the selection and show a result card. Their current backend is local Qwen; inherited Apple or cloud implementations are not the active product backend.
+- Disabling history saving stops new entries, while existing entries remain available and remain subject to retention.
+- Either the count or age limit can remove entries, and changing limits applies immediately. Copy important material elsewhere before it expires.
 
-## Key Features
+## Privacy and networking
 
-| Feature | Default | Requirement |
-|---|---|---|
-| Press F5 once to start and again to stop local dictation (macOS) | **ON (default)** | macOS 15+, Accessibility |
-| Local model: Qwen3-ASR 1.7B 8-bit | **Default** | Apple Silicon |
-| Power-saving model: Qwen3-ASR 0.6B 4-bit | Optional | Apple Silicon |
-| Cloud dictation (inherited source only) | Not exposed | - |
-| EN / ZH / JA + native code-switching | ON | - |
-| Simplified Chinese output | **ON (default)** | - |
-| Simplified → Traditional post-processing (OpenCC `s2twp`) | OFF | Optional |
-| 阿拉伯數字 conversion (deterministic ITN) | **ON** | - |
-| Chinese punctuation cleanup: trims the model's over-segmentation (soft / hard / off) | **soft** | - |
-| Customized dictionary (proper nouns / jargon) | Native editor + text file | - |
-| Interface Language (Follow System / English / 繁體中文) | Follow System | - |
-| Floating "Listening / Transcribing" pill | ON | - |
-| Unload speech-to-text model | One-click | - |
-| iOS app + custom keyboard (Mac as server) | Optional | iOS 17+, Python on Mac |
+The current stable path runs speech recognition, proofreading, and translation locally without a cloud API key. Model downloads and update checks need a network connection.
 
----
+When history saving is enabled, recognized text and caption-session metadata are stored locally. Profiles, dictionaries, and model caches also reside on the Mac. Once text is inserted or copied into another application, that application's policies determine whether it is sent elsewhere. Diagnostics, research, and test artifacts have their own behavior; do not assume that every mode avoids disk storage or that the app never connects to the network.
 
-## Use Cases
+## Updates and building from source
 
-**Talking to AI agents.** Giving Claude or ChatGPT a detailed prompt takes 5 minutes to type, 30 seconds to say. Press F5 once, speak your entire prompt (mixing languages as needed), press F5 again to stop, and text appears in the chat input. Local transcription means your prompts never leave your machine even if you're driving cloud-hosted agents.
+Use the app's update checker or this repository's Releases. Quit an existing instance before replacing it, and avoid running development candidates alongside the installed release.
 
-**A memory-tight workday.** Switch the Local Model menu to Qwen3-ASR 0.6B 4-bit, then unload and reload the speech model to apply the change.
+Building requires Xcode with the necessary macOS SDK and Metal tools, a Swift 6 toolchain, and Homebrew OpenCC. The current Makefile expects the Apple Silicon Homebrew prefix at `/opt/homebrew`.
 
-**Voice notes on the go.** On the subway, Mac at home. Tap "Start Listening" on iPhone, switch to Notes, tap the mic button on the HushType keyboard. Audio travels over Tailscale to your Mac, transcribes in ~1 second, text appears.<br>Honest note: the phone-side features have not been tested in a long while.
-
-**Reading in another language.** Select any text in Safari, Mail, Notes, anywhere, and tap Right ⌥. A translucent card pops up with the translation via Apple's on-device Translation Framework. Auto-dismisses after 10s, pauses on hover. No API key, no cloud.
-
-**Cleaning up text where you wrote it.** A dictated Slack reply, a comment typed too fast, a 中英 mixed sentence with a typo: select it, double-tap Right ⌥, and the corrected text lands back in place (and on the clipboard). No round-trip through a chatbot tab, and no risk of an AI "improving" your meaning: corrections only, everything else untouched.
-
-**Watching foreign-language content.** Korean drama, Japanese news, Spanish football commentary. Open the source in any app, click **Live Translated Caption → From System Audio…** in the menu bar, pick the app, and translated English (or whichever target you set) streams onto a floating caption panel anchored at the bottom of your screen. Right ⌘ + / toggles it on and off. The original-language line shows above the translation as a confidence check; cost chip in the header tracks the session bill against your own OpenAI key.
-
----
-
-## How It Works
-
-```
-macOS (local by default, zero network required):
-  Press F5 → start recording → press F5 again → stop, transcribe, insert at cursor
-  Local pipeline: F5 → mic → Qwen3-ASR 1.7B 8-bit (MLX, on-device) → Simplified Chinese output → paste
-  Cloud pipeline (opt-in): mic → your Mac → HTTPS direct to OpenAI/Gemini → same OpenCC/ITN post-processing → paste
-                           (no HushType server on the way)
-
-iOS (via your Mac as server):
-  Open HushType → Start Listening → switch to any app → HushType keyboard → tap mic
-  Pipeline: iPhone mic → WiFi/Tailscale → Mac server → Qwen3-ASR → OpenCC → result back → text inserted
-```
-
-```
-                                     ┌──────────────────────────────────┐
-                                     │  Mac (Apple Silicon)             │
-  ┌──────────────┐   WiFi/Tailscale  │                                  │
-  │ iPhone       │ ──── HTTP POST ──►│  ios_server.py (port 8000)       │
-  │ HushType KB  │◄── JSON result ───│    ↓                             │
-  └──────────────┘                   │  mlx-audio (port 8199)           │
-                                     │    → Qwen3-ASR 0.6B (MLX/Metal)  │
-                                     │    → OpenCC s2twp                │
-                                     │                                  │
-                                     │  HushType.app (menu bar)         │
-                                     │    → F5 local dictation hotkey  │
-                                     │    → Local transcription         │
-                                     └──────────────────────────────────┘
-```
-
----
-
-## Install
-
-### Option A: Download the stable release (no build tools needed)
-
-1. Download that version's `HushType-<version>.zip` from [this fork's latest release](https://github.com/Hanosn2007/HushType/releases/latest)
-2. Extract the ZIP and drag HushType.app to Applications
-3. Right-click HushType.app → Open (required on first launch; releases from 0.5.17 use a stable self-signed identity and are not notarized)
-4. Grant **Accessibility** and **Microphone** permissions when prompted
-5. Wait for the Qwen3-ASR 1.7B 8-bit model to download (one-time, progress shown in menu bar)
-
-The DMG/app bundle is self-contained for the local Simplified-Chinese path. No Homebrew or LM Studio is required at runtime.
-
-> **iOS server support:** The DMG also includes the iOS server toggle in the menu bar. It requires Python 3 and additional packages to be installed separately; see the [iOS setup guide](#setup-guide-ios-iphone--mac-server) below. If dependencies are missing, the app will show an error with the exact `pip3 install` command needed.
-
-### Option B: Build from source
-
-See [Prerequisites](#prerequisites-and-dependencies) and [macOS Setup Guide](#setup-guide-macos) below.
-
----
-
-## Updating
-
-Updating means **replacing the `.app` bundle**. Preferences, the ASR model, and user data live outside the bundle and are preserved.
-
-**DMG:** quit HushType, drag the new `HushType.app` onto the Applications shortcut in the new DMG (click **Replace**), relaunch from Spotlight.
-
-**From source:** `git pull && make install`.
-
-**Permission continuity:** version 0.5.16 and earlier used ad-hoc signing. Moving to the stable self-signed identity in 0.5.17 is expected to require one fresh grant. Later normal updates using the same identity should retain permissions; a system permission reset can still require a new grant. The setup window will show the current permission state. Click **Open System Settings**, enable HushType in Accessibility, then click **Restart HushType** so macOS applies the grant. If you see duplicate HushType entries, cannot find HushType, or the switch does not work, use **Reset Old HushType Entry** in the setup window and add/enable HushType again.
-
-**Full uninstall:** Trash `/Applications/HushType.app`, then optionally delete the `com.felix.hushtype` defaults domain and `~/Library/Caches/qwen3-speech/models/` to remove preferences and the model cache.
-
----
-
-## Prerequisites and Dependencies
-
-> **Note:** If you installed via DMG (Option A), skip this section; everything is bundled. These are only needed for building from source or setting up the iOS server.
-
-**Hardware and OS:**
-
-| Requirement | Purpose |
-|---|---|
-| Mac with Apple Silicon (M1+) | MLX inference requires Metal GPU |
-| macOS 15.0+ | Minimum OS for speech-swift |
-| iPhone with iOS 17+ | iOS client (optional) |
-
-**Software dependencies (build from source):**
-
-| Dependency | Purpose | Install | Required for |
-|---|---|---|---|
-| [Homebrew](https://brew.sh) | Package manager | See brew.sh | Build from source |
-| [opencc](https://formulae.brew.sh/formula/opencc) | Simplified → Traditional Chinese | `brew install opencc` | Build from source (bundled in DMG) |
-| [speech-swift](https://github.com/soniqo/speech-swift) | Qwen3-ASR on Apple Silicon (MLX) | Automatic via SPM | Build from source |
-| [Python 3.11+](https://python.org) (per mlx-audio) | iOS server runtime | `brew install python` | iOS only |
-| [mlx-audio](https://github.com/Blaizzy/mlx-audio) | STT server for iOS | `pip3 install "mlx-audio[stt,server]"` | iOS only |
-| [httpx](https://www.python-httpx.org/) | Async HTTP for proxy server | `pip3 install httpx` | iOS only |
-| webrtcvad-wheels, setuptools | mlx-audio runtime deps | `pip3 install webrtcvad-wheels setuptools` | iOS only |
-| [xcodegen](https://github.com/yonaskolb/XcodeGen) | iOS Xcode project generation | `brew install xcodegen` | iOS only |
-| [Xcode 16+](https://developer.apple.com/xcode/) | Building the iOS app | Mac App Store | iOS only |
-| [Tailscale](https://tailscale.com) | Encrypted iPhone-to-Mac from anywhere | See tailscale.com | Optional |
-
----
-
-## Setup Guide: macOS
-
-### Step 1: Clone and build
-
-```bash
-git clone https://github.com/felixfu824/HushType.git
+```sh
+git clone https://github.com/Hanosn2007/HushType.git
 cd HushType
-
-# Install dependencies
 brew install opencc
-
-# Build and install to /Applications
-make install
+make bundle BUNDLE_DIR="$PWD/output/HushType.app"
 ```
 
-### Step 2: Launch and grant permissions
+This creates a local development bundle without overwriting Applications. Its default development signature differs from the release identity and may require separate authorization; it is not a signature-continuous release update.
 
-1. Launch HushType from Spotlight (Cmd+Space → HushType)
-2. On first launch, the **Set Up HushType** window shows the required permissions: Accessibility and Microphone.
-3. Click **Open System Settings** in the Accessibility card. Find HushType in the Accessibility list and **toggle it on**. If HushType is missing, use the small helper panel to drag HushType into the list.
-4. Click **Allow Microphone** and approve the macOS microphone prompt.
-5. Return to HushType and click **Restart HushType**: the app relaunches itself with the new Accessibility permission active. (macOS caches the permission check per-process, so a restart is mandatory after granting; HushType handles it for you.)
-6. Wait for the Qwen3-ASR 1.7B 8-bit model to download (one-time, progress shown in menu bar)
+Maintainer candidates and releases use the existing fixed certificate with `make bundle-stable`; see [RELEASING.md](RELEASING.md). Do not create or replace the project's release identity for an ordinary source build.
 
-### Step 3: Use it
+Run the regular test suite with:
 
-- **Hold F5 for about half a second**: start or stop local captions. The Live Caption menu selects the microphone or one app's system audio. The complete session transcript remains scrollable; the panel smoothly sizes to its content up to a limit. Manually resizing locks its dimensions until the circular shrink button beside the top-left close button restores automatic sizing. Captions and dictation are currently exclusive. Custom shortcuts and selectable exclusive/shared-model queue/dual-model operation remain future work.
-- **Press F5 once**: start recording. F5 is a toggle, not a key you hold; a "Listening" pill with a live audio meter shows at the bottom of the screen.
-- **Press F5 again**: stop recording; the pill switches to "Transcribing", and the transcription pastes at your cursor and stays on the clipboard.
-- **Cancel recording**: click the red recording icon in Settings Overview to discard the current audio without transcribing it.
-
-When “Return F5 to macOS after unloading the model” is enabled, both short and long presses pass to macOS while unloaded. Use the menu to start captions in that state. This fork uses held F5 for captions; the Right Command + / and cloud sections below describe inherited features that are not currently exposed or validated.
-
-**Menu bar:**
-
-- **Dictation Settings** (submenu; everything dictation-related lives here):
-  - **Local Model**: Qwen3-ASR 1.7B 8-bit (default) / 0.6B 4-bit (power saving); unload and reload the model to apply a change
-  - **Speech-to-Text Language**: Auto / English / Chinese / Japanese (recognition language, not interface language)
-  - **Number Conversion**: Chinese numeral → Arabic digit pass (default on)
-  - **Punctuation Cleanup**: soft / hard / off (default soft)
-  - **Show Floating Indicator**: toggle the listening pill (default on)
-  - **Dictionary**: add, edit, and remove replacement rules in native settings; Save applies them to the next dictation. Enter Text to Test Replacements previews unsaved rules. The existing `~/Library/Application Support/HushType/dictionary.txt` format (`source -> target`) and hot-reloading of external edits remain supported.
-- **Unload Speech-to-Text Model**: one click frees the local model's RAM; reload from the same menu (~3s cold start)
-- **Quit HushType**
-
-That's it. Once the model is cached, F5 local mode needs no server, no network, and no extra configuration.
-
-### Upstream cloud source
-
-OpenAI/Gemini code inherited from upstream remains in the repository, but its menus and engine selection are deliberately disabled in this local-only MVP. The upstream cloud instructions do not apply to this build.
-
-### Optional: Live Caption / Live Translated Caption (macOS 15+)
-
-Two products sharing the same floating caption panel. Mutually exclusive at runtime: starting one auto-stops the other.
-
-**Live Caption** (free, local, on-device):
-
-1. Status-bar menu → click **Live Caption** to toggle (uses last-known source, defaults to mic on first use), or pick **From Microphone** / **From System Audio…** explicitly.
-2. System Audio first time → pick the app whose audio you want to caption from the picker.
-3. Captions stream onto a floating panel pinned near the bottom of your screen. The panel is draggable and resizable; its frame is remembered across stops.
-
-**Live Translated Caption** (~$2/hr against your own OpenAI account):
-
-1. Get an API key at https://platform.openai.com/api-keys.
-2. Status-bar menu → **Live Translated Caption → Translated Caption Settings…** → click **Open file in TextEdit** and paste your key into `openai.json` as the `api_key` field.
-3. Pick a target language in the same settings window (default: English; 13 others including 繁體中文 / 简体中文 / 日本語 / 한국어 / Español / Français / Deutsch).
-4. Click **Live Translated Caption → From Microphone** (or **From System Audio…**) in the menu. First time you do this, a one-time disclosure modal explains the cost and privacy profile; accept once and it stays accepted.
-5. A cost chip in the caption panel header (e.g. `12:34 · $0.42`) shows session duration and spend. Auto-stop minutes and daily-cap warnings are configurable in the same settings window.
-
-**Hotkey** (both products): Right ⌘ + / toggles **whichever product you last started**. First-use default is local (Live Caption). The menu items are the authoritative way to pick a specific product + source.
-
-**Mid-session switching:** Clicking the other product's menu item while one is running auto-stops the current session and starts the new one. Clicking the same product's other source switches in place without rebuilding the panel.
-
-### Optional: Text Translation
-
-On-device translation via Apple Translation Framework. Select any text → tap Right Option (<0.3s) → translucent card appears with the translation, also auto-copied to clipboard. Card auto-dismisses after 10s; hover to pause, click or Escape to dismiss now.
-
-**Direction:** Chinese → English; everything else → Traditional Chinese. Override via menu bar or `defaults write hushtype.translateTargetLanguage`.
-
-**Enable:** Menu bar → **Text Translation**. The toggle runs a sanity-check; if Translation Framework isn't available, the toggle stays off with a clear error.
-
-### Optional: Text Polish (macOS 26+)
-
-On-device proofreading via Apple's Foundation Models framework: the Apple Intelligence model already shipped with macOS, so it adds nothing to HushType's memory budget and nothing leaves your Mac. Select text in any app → double-tap Right Option → the selection is replaced in place with corrected text, and a result card shows exactly what changed, Word track-changes style: deletions struck through in red, insertions underlined in green.
-
-<p align="center">
-  <img src="Resources/polish-card-diff-en.png" alt="Text Polish result card: deletions in red strikethrough, insertions in green underline" width="560">
-</p> When a correction was made, the polished text also stays on the clipboard, so read-only views (a web page, a PDF) work too: select, double-tap, paste it wherever you want. Already-correct text gets a "No changes needed" card and your clipboard is left alone. Also in the right-click menu: **Services → Polish with HushType**.
-
-**What it fixes, and what it never touches.** Spelling, grammar, punctuation, obvious typos. It is deliberately a mechanical proofreader, not a rewriter: meaning, tone, formatting, casing, and language mix are preserved. The rules it is held to:
-
-- **Never translates.** A 中英 mixed sentence stays mixed. If the model drops one of your languages, HushType detects it on the output, retries once with a stronger instruction, and shows an alert rather than paste a mistranslation.
-- **Never converts** Simplified ↔ Traditional Chinese in either direction.
-- **Never answers.** A selection shaped like a question or an instruction is text to proofread, not a prompt to obey.
-- **Declines code.** Code-shaped selections are refused with an alert; URLs, file paths, and backtick content inside normal text are left as-is.
-- **Fails loudly, never silently.** If the model output looks corrupted (wrong length, dropped language), you get an alert and your text stays exactly as it was.
-
-**Honest limits:** this runs on Apple's small on-device model, and the trade-offs show: **English corrections are the most reliable**; **Chinese fixes are conservative** and syntax-dependent typos (的/得, 在/再) are often missed; **longer selections tend to come back "No changes needed"**; one or two sentences at a time works best. That bias is deliberate: when the model is unsure it returns your text unchanged; it would rather miss a fix than make one up.
-
-**Speed:** typically ~1-3 s. HushType keeps a prewarmed model session on standby, so the prompt-processing cost is paid before you double-tap, not after.
-
-**Custom rules:** menu bar → **Edit Polish Instructions** opens `~/Library/Application Support/HushType/polish_rules.txt`. One short imperative rule per line (`#` for comments), merged into the built-in prompt, e.g. `Use the Oxford comma.` or `一律用台灣用語`. Saves hot-reload; no restart.
-
-**Requirements:** macOS 26 (Tahoe) + Apple Intelligence enabled + Apple Silicon. On by default; on Macs without Foundation Models the double-tap stays inactive, and the **Services → Polish with HushType** entry reports why. Toggle from the menu bar (**Text Polish**) or via `defaults`.
-
-## Setup Guide: iOS (iPhone + Mac Server)
-
-The iOS app uses your Mac as the transcription server. Your iPhone sends audio to your Mac over WiFi or Tailscale, and receives the transcribed text back.
-
-### Step 1: Install server dependencies on Mac
-
-```bash
-# Python packages for the transcription server
-pip3 install "mlx-audio[stt,server]" webrtcvad-wheels setuptools httpx
-
-# OpenCC for Traditional Chinese + xcodegen for iOS project
-brew install opencc xcodegen
+```sh
+swift test -c release --disable-sandbox
 ```
 
-### Step 2: Get your Mac's IP address
+Some real-model, audio, and interface tests require explicit environment variables or local resources. Passing the regular suite does not imply those optional tests ran or replace interaction testing.
 
-```bash
-# If using Tailscale (works from anywhere):
-tailscale ip -4
-# Example output: 100.x.x.x
+## Boundaries and known issues
 
-# If using LAN only (same WiFi):
-ipconfig getifaddr en0
-# Example output: 192.168.50.50
-```
+- Cloud dictation/translation, multiple backends, and the iOS companion source remain inherited code, not current supported product paths in this fork. Source code or older documentation is not proof of an available feature.
+- Apple-native streaming drafts, two-stage recognition, and ANE energy work remain planning or independent experiments, not integrations in the stable version described above.
+- History viewing and performance need further work. Expanded retention controls can still be clipped; the redesign is incomplete.
+- Text models can mistranslate or return JSON wrappers and extra explanations. Review important results.
+- Delayed icons in third-party menu-bar managers require distinguishing app-side icon creation from the manager's display. A missing icon in a hidden-items panel alone does not establish slow model startup.
 
-Write down this IP; you'll enter it on your iPhone later.
-
-### Step 3: Start the iOS server on Mac
-
-**Option A: From HushType menu bar (recommended)**
-Click the HushType icon in menu bar → "Start iOS Server"
-
-**Option B: From terminal**
-```bash
-cd HushType
-python3 scripts/ios_server.py
-# Server starts on 0.0.0.0:8000
-# First transcription request will download the model (~675 MB)
-```
-
-Verify the server is running:
-```bash
-curl http://localhost:8000/
-# Should return: {"status":"ok","service":"HushType iOS Server","opencc":true}
-# (opencc:false means `brew install opencc` is still missing)
-```
-
-### Step 4: Build and install the iOS app
-
-```bash
-cd iOS
-xcodegen generate
-open HushType.xcodeproj
-```
-
-In Xcode:
-1. Click the **HushType** project in the navigator (top left)
-2. Select the **HushType** target → Signing & Capabilities → set **Team** to your Apple ID
-3. Select the **HushTypeKeyboard** target → same thing, set **Team**
-4. If Xcode shows "Update to recommended settings" → click **Perform Changes**
-5. Connect iPhone via USB cable
-6. Select your iPhone as the run destination (top bar)
-7. Click **Run** (Cmd+R)
-
-First-time build takes ~1 minute. Subsequent builds are faster.
-
-### Step 5: Set up iPhone
-
-These steps happen on the iPhone itself:
-
-**5a. Enable Developer Mode** (one-time):
-1. Settings → Privacy & Security → Developer Mode → toggle **On**
-2. iPhone will restart. After restart, confirm "Turn On" when prompted.
-
-**5b. Trust the developer** (one-time):
-1. Settings → General → VPN & Device Management
-2. Tap your Apple ID under "Developer App"
-3. Tap **Trust**
-
-**5c. Add the HushType keyboard** (one-time):
-1. Settings → General → Keyboard → Keyboards → **Add New Keyboard**
-2. Scroll down to "Third-Party Keyboards" → tap **HushType**
-3. Tap **HushType** in the keyboard list → toggle **Allow Full Access** → confirm
-
-> **Important:** Full Access must be enabled. Without it, the keyboard cannot communicate with the main app or access the network. If the mic button doesn't respond, this is the most common cause.
-
-### Step 6: Configure and test
-
-1. Open the **HushType** app on iPhone
-2. Enter your Mac's IP address: `http://<your-ip>:8000` (the IP from Step 2)
-3. Tap **Test Connection** → should show green "Connected"
-4. Tap **Start Listening**: the orange microphone indicator appears at the top of the screen
-5. The app shows a 5-minute countdown timer
-
-### Step 7: Use it
-
-1. Switch to any app (Messages, Notes, Safari, etc.)
-2. Long-press the **globe key** on your keyboard → select **HushType**
-3. Tap the **mic button** → speak → tap **stop**
-4. Wait 1-2 seconds → transcribed text appears at your cursor
-5. Use **space**, **backspace**, and **return** buttons for basic editing
-
-When the 5-minute session expires, return to the HushType app and tap "Start Listening" again.
-
-### After setup: Daily usage
-
-You only need to repeat Steps 3 + 6-7 each day:
-1. Make sure the iOS server is running on Mac (menu bar → "Start iOS Server")
-2. Open HushType on iPhone → Start Listening
-3. Switch to your app → use the keyboard
-
-The USB cable is only needed for installing/updating the app from Xcode. Normal usage is wireless.
-
-> **Note:** With free Apple ID provisioning, the app expires every 7 days. When it stops launching, reconnect USB → Xcode → Cmd+R to reinstall. Your settings are preserved. A paid Apple Developer account ($99/year) extends this to 1 year.
-
----
-
-## Configuration
-
-### macOS
-
-```bash
-# View all settings
-defaults read com.felix.hushtype
-
-# Language: nil=auto, "english", "chinese", "japanese"
-defaults write com.felix.hushtype hushtype.language -string "chinese"
-
-# Model: macOS default "mlx-community/Qwen3-ASR-1.7B-8bit" (1.7B, 8-bit MLX quant);
-# alternative "aufklarer/Qwen3-ASR-0.6B-MLX-4bit" for lower memory and power use.
-defaults write com.felix.hushtype hushtype.modelId -string "mlx-community/Qwen3-ASR-1.7B-8bit"
-
-# Dictation engine: "local" (default) / "openai" / "gemini"; persists across restarts
-defaults write com.felix.hushtype hushtype.dictationEngine -string "local"
-
-# Cloud dictation models (remembered per provider)
-defaults write com.felix.hushtype hushtype.cloudDictationModelOpenAI -string "gpt-4o-mini-transcribe"
-defaults write com.felix.hushtype hushtype.cloudDictationModelGemini -string "gemini-3.5-flash-lite"
-
-# Traditional Chinese conversion (default: false; Simplified Chinese is the default output)
-defaults write com.felix.hushtype hushtype.chineseConversionEnabled -bool false
-
-# Number conversion / ITN: Chinese numeral → Arabic digit (default: true)
-defaults write com.felix.hushtype hushtype.numberConversionEnabled -bool false
-
-# Floating "Listening / Transcribing" indicator (default: true)
-defaults write com.felix.hushtype hushtype.floatingOverlayEnabled -bool false
-
-# Text Polish: double-tap Right ⌥ proofreads selected text in place
-# (default: true, requires macOS 26 + Apple Intelligence)
-defaults write com.felix.hushtype hushtype.textPolishEnabled -bool false
-
-# Text Translation via Apple Translation Framework (default: false)
-defaults write com.felix.hushtype hushtype.textTranslationEnabled -bool true
-
-# Translation target language (default: nil = auto; Chinese→English, other→繁體中文)
-# Set to a specific language code to override (e.g., "en", "zh-Hant-TW", "ja")
-defaults write com.felix.hushtype hushtype.translateTargetLanguage -string "en"
-```
-
-### iOS
-
-- Server URL: configured in the app UI (persisted in App Group)
-- Session duration: 5 minutes (hardcoded in BackgroundAudioManager.swift)
-- Model: `mlx-community/Qwen3-ASR-0.6B-4bit` (hardcoded in RemoteTranscriber.swift)
-
-### Changing the Hotkey (macOS)
-
-F5 is the built-in first-version toggle (standard keycode 96; some media-mode keyboards emit 176): press once to start and again to stop. To adjust the existing Right Option path, edit `Sources/HushType/HotkeyManager.swift`:
-```swift
-private static let rightOptionKeyCode: Int64 = 61
-```
-
-Common keycodes: Right Option (61), Right Command (54), Left Option (58), Left Control (59), Fn/Globe (63).
-
----
-
-## Privacy & Security
-
-Two modes, one principle: **there is never a third party in the middle, and the decision is always yours.**
-
-### Local mode (default)
-
-- **No audio is stored.** Voice data exists only in RAM during the recording → transcription pipeline, then discarded. Nothing is written to disk: not on macOS, not on the iOS server.
-- **No network after setup.** The only internet access is the one-time Qwen3-ASR 1.7B 8-bit model download on first launch. After that, the F5 local app and model run fully offline with zero outbound connections.
-- **No telemetry.** No analytics, no usage tracking, no phone-home. The macOS app contains zero local-mode network code beyond the initial model fetch (handled by the HuggingFace Hub SDK inside speech-swift) and an optional GitHub releases check for update notifications.
-- **Fully air-gappable.** Copy a complete model folder into `~/Library/Caches/qwen3-speech/models/mlx-community/Qwen3-ASR-1.7B-8bit/`, or `~/Library/Caches/qwen3-speech/models/aufklarer/Qwen3-ASR-0.6B-MLX-4bit/` for power-saving mode. After that, local dictation needs no network.
-
-### Cloud mode (opt-in: cloud dictation / Live Translated Caption)
-
-- **No relay server in the middle.** Audio goes directly from your Mac over HTTPS (WSS for captions) to the provider (OpenAI / Google). HushType operates no servers, intermediates no traffic, and never sees your audio, your key, or your spend.
-- **Your key, your consent.** Everything is off by default and requires you to enter a key; each session asks for consent before the first cloud use; never a silent upload. An empty key disables cloud entirely.
-- **Key storage.** Keys live in `~/Library/Application Support/HushType/` (`openai.json` / `gemini.json`); the app sets `0600` file permissions on write (the same security model as a `.env` file).
-- **Spend guardrails.** The daily spend warning (default $5) blocks a request before it would cross the threshold and locks cloud for the day; over-long recordings are blocked before upload and never sent.
-- **Gemini free-tier disclosure.** On Google's free tier, Google may use submitted audio to improve its products; the paid tier does not.
-- **State semantics.** The dictation engine choice persists across restarts (so cloud users stay at zero model RAM). The caption engine flag resets to local each launch, but Right ⌘ + / remembers the **last caption mode you used (cloud included)**, and the one-time cloud disclosure does not repeat: if your last session was Live Translated Caption, the hotkey starts a paid cloud session again after a relaunch.
-- **iOS audio stays on your network.** iPhone audio travels directly to your Mac over local WiFi or Tailscale (WireGuard-encrypted), never through a third-party server; the iOS server always uses the local model.
-
----
-
-## Project Structure
-
-```
-HushType/
-├── Package.swift                      SPM config (macOS target)
-├── Makefile                           build / install / clean / dmg
-├── Sources/HushType/                  macOS menu bar app
-│   ├── main.swift                     NSApplication bootstrap
-│   ├── AppDelegate.swift              Orchestrator + state machine
-│   ├── StatusBarController.swift      Menu bar icon + menus + iOS server toggle
-│   ├── IOSServerManager.swift         Manages ios_server.py subprocess
-│   ├── OnboardingManager.swift        First-launch / repair permission orchestration
-│   ├── OnboardingSetupWindowController.swift  Setup window for Accessibility + Microphone
-│   ├── PermissionSettingsGuidePanel.swift     Floating helper for macOS permission lists
-│   ├── DraggableAppTileView.swift     Draggable HushType.app tile for System Settings
-│   ├── SystemAudioPermissionFlow.swift        Screen & System Audio permission flow
-│   ├── SystemAudioPermissionWindowController.swift  System-audio permission setup panel
-│   ├── HotkeyManager.swift            CGEvent tap for Right Option
-│   ├── AudioCaptureService.swift      AVAudioEngine mic capture (16kHz mono, RMS publisher)
-│   ├── TranscriptionEngine.swift      Throwing engine protocol + local Qwen3ASR engine (MLX)
-│   ├── OpenAITranscribeEngine.swift   Cloud dictation engine: OpenAI (HTTPS direct)
-│   ├── GeminiTranscribeEngine.swift   Cloud dictation engine: Gemini (HTTPS direct)
-│   ├── CloudUsageTracker.swift        Daily spend metering + pre-upload cap enforcement
-│   ├── CloudDictationOnboardingAlert.swift  Per-session cloud dictation consent
-│   ├── DictationEngineSettingsView.swift    Engine settings window (SwiftUI)
-│   ├── DictationEngineSettingsWindow.swift  Engine settings window controller
-│   ├── GeminiKeyStore.swift           User Gemini API key file handling (0600)
-│   ├── ChineseConverter.swift         OpenCC s2twp (Simplified → Traditional)
-│   ├── NumberNormalizer.swift         Deterministic Chinese-numeral → Arabic-digit ITN
-│   ├── DictionaryReplacer.swift       Customized dictionary (final post-processing step)
-│   ├── TextInserter.swift             Clipboard + Cmd+V paste (result persists on clipboard)
-│   ├── TextPolisher.swift             Text Polish orchestration + output guards
-│   ├── FoundationModelsPolisher.swift macOS 26+ Apple FM proofread (prewarmed session pool)
-│   ├── PolishPrompt.swift             Proofread-only prompt + polish_rules.txt merge
-│   ├── PolishCardWindow.swift         Floating polish result card NSPanel
-│   ├── PolishCardView.swift           SwiftUI polish result card view
-│   ├── InputSourceManager.swift       CJK input method detection
-│   ├── FloatingOverlayWindow.swift    Borderless NSPanel for the listening pill
-│   ├── FloatingOverlayView.swift      SwiftUI pill: RMS bars + transcribing spinner
-│   ├── TranslationManager.swift       Apple Translation Framework integration
-│   ├── TranslationCardWindow.swift    Floating translation card NSPanel
-│   ├── TranslationCardView.swift      SwiftUI translation card view
-│   ├── LiveCaptionManager.swift       Local/cloud live caption orchestration
-│   ├── LiveCaptionWindow.swift        Floating live caption panel
-│   ├── LiveCaptionView.swift          SwiftUI live caption panel view
-│   ├── LiveCaptionWorker.swift        Streaming local ASR worker
-│   ├── LocalQwen3Backend.swift        Local Live Caption backend
-│   ├── OpenAITranslateBackend.swift   Cloud translated-caption backend
-│   ├── OpenAIKeyStore.swift           User OpenAI API key file handling
-│   ├── CloudOnboardingAlert.swift     One-time cloud disclosure
-│   ├── SystemAudioSource.swift        ScreenCaptureKit system-audio source
-│   ├── SystemAudioPicker.swift        App/source picker for system audio
-│   ├── MemoryUtils.swift              Process memory reading utilities
-│   └── AppConfig.swift                UserDefaults wrapper
-├── scripts/
-│   ├── ios_server.py                  FastAPI proxy: mlx-audio + OpenCC
-│   └── build_mlx_metallib.sh          MLX Metal shader compilation
-├── Resources/
-│   ├── Info.plist                     LSUIElement, mic usage description
-│   ├── HushType.png                   App icon (1024x1024)
-│   └── HushType.icns                  macOS app icon
-└── iOS/                               iPhone app + keyboard extension
-    ├── project.yml                    xcodegen project spec
-    ├── Shared/                        Shared between app + keyboard extension
-    │   ├── AppGroupConstants.swift    App Group keys + file-based IPC
-    │   ├── IPCConstants.swift         Darwin notification names
-    │   └── WAVEncoder.swift           Float32 → 16-bit PCM WAV
-    ├── VoxKey/                        Main iOS app (directory name kept from v1)
-    │   ├── VoxKeyApp.swift            SwiftUI entry point (@main HushTypeApp)
-    │   ├── Views/ContentView.swift    Server config, listening session, countdown
-    │   ├── Services/
-    │   │   ├── AudioRecorder.swift    AVAudioEngine with listening + recording modes
-    │   │   ├── BackgroundAudioManager.swift  Session timer, IPC polling, background
-    │   │   └── RemoteTranscriber.swift       HTTP multipart POST to Mac server
-    │   ├── Assets.xcassets/           App icon asset catalog
-    │   └── Resources/silence.wav      Background audio fallback
-    └── VoxKeyKeyboard/                Custom keyboard extension
-        └── KeyboardViewController.swift  Mic, space, backspace, return, globe
-```
-
-## Customizing for Your Own Setup
-
-To run HushType on your own devices, change these:
-
-| What | Where | Example |
-|---|---|---|
-| Bundle ID | `iOS/project.yml` (both targets) + `iOS/Shared/AppGroupConstants.swift` | `com.yourname.hushtype` / `group.com.yourname.hushtype` |
-| Server URL default | `iOS/VoxKey/Views/ContentView.swift` | Your Tailscale or LAN IP |
-| Hotkey | `Sources/HushType/HotkeyManager.swift` | Any modifier keycode |
-| Model | `iOS/VoxKey/Services/RemoteTranscriber.swift` + `scripts/ios_server.py` | `mlx-community/Qwen3-ASR-1.7B-8bit` for better quality |
-| Session timeout | `iOS/VoxKey/Services/BackgroundAudioManager.swift` | `sessionDuration` property |
-| OpenCC config | `Sources/HushType/ChineseConverter.swift` + `scripts/ios_server.py` | Change `s2twp` to `s2t` for standard Traditional |
-
----
-
-## Troubleshooting
-
-**macOS: "MLX error: Failed to load the default metallib"**
-Run: `bash scripts/build_mlx_metallib.sh release`
-
-**macOS: Hotkey not working**
-Check Accessibility permission in System Settings → Privacy & Security → Accessibility. HushType must be in the list and toggled on. If HushType is missing or the switch does not work, relaunch HushType and use **Reset Old HushType Entry** from the setup window, then add/enable HushType again. If you just granted Accessibility and the hotkey still does not work, click **Restart HushType** in the setup window or quit and relaunch manually; macOS caches the permission check per-process.
-
-**iOS: "App Transport Security" error**
-The Info.plist must have `NSAllowsArbitraryLoads = true` with NO `NSExceptionDomains`; they conflict and cause iOS to ignore the global allow.
-
-**iOS: Mic button does nothing (no recording starts)**
-Most common cause: **Full Access is not enabled**. Go to Settings > General > Keyboard > Keyboards > HushType > toggle Allow Full Access. Without this, the keyboard extension cannot communicate with the main app.
-
-**iOS: Keyboard stuck on "Transcribing..."**
-The main app isn't receiving commands. Ensure:
-1. HushType app is open and showing "Listening" with the orange mic dot
-2. The Mac server is running (`curl http://<mac-ip>:8000/`)
-3. App Group container works (check Xcode console for "App Group container: /path...")
-
-**iOS: "Open HushType app first"**
-The main app isn't running or the listening session expired (5-min timeout). Open HushType app and tap "Start Listening" again.
-
-**iOS: App stops working after 7 days**
-Free provisioning signing expires. Reconnect iPhone via USB, open Xcode, Cmd+R to reinstall. Settings are preserved.
-
-**Server: Port already in use**
-```bash
-lsof -ti :8000 :8199 | xargs kill
-```
-
----
-
-## Known Limitations
-
-- iOS requires Mac to be on and server running (no cloud fallback)
-- Free provisioning: iOS app expires every 7 days (re-sign via Xcode)
-- Session timeout is fixed at 5 minutes (no UI to change yet)
-- Mac must be reachable from iPhone (same WiFi or Tailscale)
-- Releases from 0.5.17 use a stable self-signed identity (not notarized); macOS Gatekeeper will warn on first launch. Right-click → Open to bypass.
-- Text Polish inherits Apple Foundation Models limits: a few fine-grained Chinese distinctions (e.g. 的/得/地) may be left as-is, and heavily English-dominant mixed sentences can be declined with an alert rather than risk a mistranslation. Declined always means your text is untouched.
+When reporting an issue, include the app/system versions, model/input source, reproduction steps, and approximate time. Avoid sharing sensitive text, recordings, or keys.

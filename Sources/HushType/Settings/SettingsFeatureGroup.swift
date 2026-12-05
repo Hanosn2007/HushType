@@ -7,15 +7,17 @@ struct SettingsFeatureGroup<Content: View>: View {
     let systemImage: String
     private let content: Content
     @State private var isExpanded = false
+    private let expansion: Binding<Bool>?
 
-    init(title: String, systemImage: String, @ViewBuilder content: () -> Content) {
+    init(title: String, systemImage: String, isExpanded: Binding<Bool>? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.systemImage = systemImage
         self.content = content()
+        self.expansion = isExpanded
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
+        DisclosureGroup(isExpanded: expansion ?? $isExpanded) {
             content
         } label: {
             Label(title, systemImage: systemImage)
